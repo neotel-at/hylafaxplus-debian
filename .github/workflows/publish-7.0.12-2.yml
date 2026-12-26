@@ -56,8 +56,16 @@ jobs:
 
           Built and tested in [CI build #5](https://github.com/neotel-at/hylafaxplus-debian/actions/runs/51954619889).
           EOF
-          gh release create v7.0.12-2 --target 8080263adddeef504f5df8ace84ffb9c68735918 \
-            --title "HylaFAX+ 7.0.12-2 for Debian Trixie amd64" \
-            --notes-file release-notes.md \
-            dist/*.deb dist/*.dsc dist/*.tar.* dist/SHA256SUMS
+          cat >> release-notes.md <<'EOF'
+
+          GitHub normalizes the tilde in individual asset filenames to a dot; the actual Debian package version is unchanged. The ZIP preserves the original filenames and checksum manifest, including the matching source package filenames. For individual downloads, the release SHA256SUMS uses GitHub's published filenames.
+          EOF
+          # Keep the original artifact contents intact in a separate archive.
+          bundle=hylafaxplus-7.0.12-2-trixie1-amd64.zip
+          (cd dist && zip -q "../$bundle" *.deb *.dsc *.tar.* SHA256SUMS)
+          # Release assets are normalized by GitHub; adapt only the outer manifest.
+          sed 's/~trixie1/.trixie1/g' dist/SHA256SUMS > SHA256SUMS
+          sha256sum "$bundle" >> SHA256SUMS
+          gh release upload v7.0.12-2 "$bundle" SHA256SUMS --clobber
+          gh release edit v7.0.12-2 --notes-file release-notes.md
           gh release view v7.0.12-2 --json url,isDraft,isPrerelease,assets
