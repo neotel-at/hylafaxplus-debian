@@ -1,0 +1,65 @@
+name: Publish HylaFAX+ for Forky amd64
+
+on:
+  push:
+    branches: [release/publish-7.0.12-2-forky1]
+    paths: [.github/workflows/publish-forky.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify exact tested packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=51973273124
+          test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$run" --json headSha --jq .headSha)" = '461c8ba2a38e0a6decd1b188f33fc6ccecb8856b'
+          gh run download "$run" --name hylafaxplus-forky-amd64 --dir dist
+          cd dist
+          sha256sum --strict -c SHA256SUMS
+          test "$(find . -maxdepth 1 -name '*.deb' | wc -l)" -eq 3
+          for pkg in common client server; do
+            file="hylafaxplus-${pkg}_7.0.12-2+forky1_amd64.deb"
+            test "$(dpkg-deb -f "$file" Package)" = "hylafaxplus-$pkg"
+            test "$(dpkg-deb -f "$file" Version)" = '7.0.12-2+forky1'
+            test "$(dpkg-deb -f "$file" Architecture)" = amd64
+          done
+      - name: Publish Forky pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir published
+          bundle=hylafaxplus-7.0.12-2-forky1-amd64.zip
+          (cd dist && zip -q "../published/$bundle" *.deb *.dsc *.tar.* SHA256SUMS)
+          # Avoid special chars in individually published asset names.
+          for f in dist/*.deb; do
+            name=${f##*/}
+            cp "$f" "published/${name//+/.}"
+          done
+          (cd published && sha256sum *.deb *.zip > SHA256SUMS)
+          cat > release-notes.md <<'EOF'
+          HylaFAX+ 7.0.12, packaging revision 7.0.12-2+forky1, for Debian 14 (Forky/testing) amd64.
+
+          - Native Forky build with GNU C17 compatibility flags and libcrypt-dev; no upstream source changes.
+          - Three packages: common, client and server; systemd and configuration preservation unchanged.
+          - CI verified clean installation, unit validation, and byte-identical preservation of 14 configuration and operational files on reinstallation.
+          - Asterisk 24 is available in Forky; no live fax transmission or Asterisk integration test was performed.
+          - Forky is testing, so dependencies may evolve. Packages are unsigned.
+          - ZIP contains all three packages, corresponding Debian source package and the original checksum manifest. Individual downloads use dot instead of plus in filenames; internal package versions are unchanged.
+
+          [Verified CI build](https://github.com/neotel-at/hylafaxplus-debian/actions/runs/51973273124).
+          EOF
+          gh release create v7.0.12-2-forky1 --target '461c8ba2a38e0a6decd1b188f33fc6ccecb8856b' --prerelease \
+            --title "HylaFAX+ 7.0.12-2+forky1 for Debian Forky amd64" \
+            --notes-file release-notes.md published/*
+          gh release view v7.0.12-2-forky1 --json url,isDraft,isPrerelease,assets
