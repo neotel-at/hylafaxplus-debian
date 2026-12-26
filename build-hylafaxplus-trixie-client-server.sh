@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Build HylaFAX+ for Debian Trixie, without installing packages or starting services.
+# Build HylaFAX+ for Debian Trixie or Forky, without installing packages or starting services.
 # Usage: sudo sh ./build-hylafaxplus-trixie-client-server.sh hylafax-7.0.12.tar.gz
 TARBALL="${1:-}"
 [ -f "$TARBALL" ] || { echo "Usage: $0 hylafax-7.0.12.tar.gz" >&2; exit 2; }
@@ -12,11 +12,16 @@ VERSION=$(printf '%s\n' "$BASE" | sed -n 's/^hylafax-\([0-9][0-9.]*\)\.tar\.gz$/
 [ "$(wc -c < "$TARBALL")" -eq 1448202 ]
 printf '%s  %s\n' 58c25f4c012590b4b60faf5fc60bddc1 "$TARBALL" | md5sum -c -
 printf '%s  %s\n' 3c6584276dd70217da5744b3617084b55a367421a38598a415adaa590232d9f6 "$TARBALL" | sha256sum -c -
-[ "$(id -u)" -eq 0 ] || { echo "Run on a disposable Trixie build host as root." >&2; exit 2; }
-( . /etc/os-release; [ "$ID" = debian ] && [ "$VERSION_CODENAME" = trixie ] ) || { echo "Debian Trixie required." >&2; exit 2; }
-
+[ "$(id -u)" -eq 0 ] || { echo "Run on a disposable Debian build host as root." >&2; exit 2; }
+. /etc/os-release
+[ "$ID" = debian ] || { echo "Debian required." >&2; exit 2; }
+SUITE=${VERSION_CODENAME:-}
 PKG=hylafaxplus
-DEBVER="$VERSION-2~trixie1"
+case "$SUITE" in
+  trixie) DEBVER="$VERSION-2~trixie1" ;;
+  forky)  DEBVER="$VERSION-2+forky1" ;;
+  *) echo "Debian Trixie or Forky required." >&2; exit 2 ;;
+esac
 SRC="hylafax-$VERSION"
 WORKDIR="$PWD/build-$PKG-$VERSION"
 # Never delete an existing build or source directory silently.
@@ -38,7 +43,7 @@ cd "$SRC"
 mkdir -p debian/source
 printf '%s\n' '3.0 (quilt)' > debian/source/format
 cat > debian/changelog <<EOF
-$PKG ($DEBVER) trixie; urgency=medium
+$PKG ($DEBVER) $SUITE; urgency=medium
 
   * Ship server and client configuration defaults; preserve local configurations.
 

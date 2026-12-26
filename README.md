@@ -1,16 +1,17 @@
-# HylaFAX+ for Debian Trixie
+# HylaFAX+ for Debian Trixie and Forky
 
 Unofficial Debian packaging for **HylaFAX+** from [SourceForge](https://hylafax.sourceforge.io/), not the separate HylaFAX.org project shipped by Debian.
 
-- Upstream: 7.0.12 (packaging revision `7.0.12-2~trixie1`)
-- Target: Debian 13 (Trixie), amd64
+- Upstream: 7.0.12
+- Debian 13 (Trixie), amd64: `7.0.12-2~trixie1`
+- Debian 14 (Forky/testing), amd64: `7.0.12-2+forky1` (sorts above the Trixie version)
 - Packages: `hylafaxplus-common` (shared libraries and data), `hylafaxplus-client`, `hylafaxplus-server`
 - Native systemd units; no SysV init links. Daemons start as root; faxq manages its own privilege drop to uucp.
 - No automatic installation or service start on the build host.
 
 ## Build locally
 
-On a clean Debian 13 host, obtain the tarball from the [upstream release page](https://hylafax.sourceforge.io/news/7.0.12.php.html).
+On a clean Debian 13 (Trixie) or Debian 14 (Forky) host, obtain the tarball from the [upstream release page](https://hylafax.sourceforge.io/news/7.0.12.php.html).
 
 ```sh
 sudo sh ./build-hylafaxplus-trixie-client-server.sh hylafax-7.0.12.tar.gz
@@ -20,7 +21,7 @@ The build script verifies the published upstream size and MD5 for 7.0.12, plus a
 
 ## CI
 
-Open **Actions → Debian Trixie amd64** to run the build manually or download the artifact from a completed run. The job builds in a fresh Debian Trixie container. The artifact includes binary packages, the source package when available, and checksums. Builds are unsigned.
+Open **Actions → Debian Trixie amd64** or **Debian Forky amd64** to run the build manually or download the distribution-specific artifact from a completed run. Each job builds against its own Debian container and library versions. Forky is a testing distribution; packages may need rebuilding as its dependencies evolve. Do not mix the artifacts from different distributions. The artifact includes binary packages, the source package when available, and checksums. Builds are unsigned.
 
 ## Install
 

@@ -1,0 +1,101 @@
+name: Debian Forky amd64
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:forky
+    timeout-minutes: 30
+    steps:
+      - name: Install base tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Download official source
+        run: |
+          archive=hylafax-7.0.12.tar.gz
+          for mirror in master netix pilotfiber; do
+            if curl -fL --connect-timeout 15 --max-time 120 --retry 2 \
+              "https://$mirror.dl.sourceforge.net/project/hylafax/hylafax/$archive" -o "$archive" &&
+              printf '%s  %s\n' 3c6584276dd70217da5744b3617084b55a367421a38598a415adaa590232d9f6 "$archive" | sha256sum -c -; then
+              break
+            fi
+            rm -f "$archive"
+          done
+          test -s "$archive"
+          tar tzf "$archive" > upstream-files.txt
+      - name: Build packages
+        run: sh ./build-hylafaxplus-trixie-client-server.sh hylafax-7.0.12.tar.gz
+      - name: Inspect and install packages
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir dist
+          cp build-hylafaxplus-7.0.12/hylafaxplus-{common,client,server}_*.deb dist/
+          test "$(find dist -maxdepth 1 -name '*.deb' | wc -l)" -eq 3
+          for deb in dist/*.deb; do dpkg-deb -I "$deb"; dpkg-deb -c "$deb"; done
+          # Install client independently first, then server; no real modem needed.
+          apt-get install -y ./dist/hylafaxplus-common_*.deb ./dist/hylafaxplus-client_*.deb
+          for conf in hyla.conf pagesizes typerules sendfax.conf faxmail.conf sendpage.conf; do
+            test -s "/usr/lib/fax/$conf"
+          done
+          test ! -e /usr/lib/fax/hfaxd.conf
+          test -x /usr/bin/sendfax
+          ! ldd /usr/bin/sendfax | grep -q 'not found'
+          apt-get install -y ./dist/hylafaxplus-server_*.deb
+          test "$(stat -c '%U:%G' /var/spool/hylafax)" = uucp:uucp
+          for conf in config config.ttyTEMPLATE hosts.hfaxd dialrules dialrules.europe cover.templ; do
+            test -s "/var/spool/hylafax/etc/$conf"
+          done
+          test -s /usr/lib/fax/hfaxd.conf
+          test "$(stat -c "%U:%G %a" /var/spool/hylafax/etc/config)" = "uucp:uucp 644"
+          test "$(stat -c "%U:%G %a" /var/spool/hylafax/etc/hosts.hfaxd)" = "uucp:uucp 600"
+          test ! -e /var/spool/hylafax/etc/setup.cache
+          test ! -e /var/spool/hylafax/etc/setup.modem
+          for service in faxq hfaxd faxgetty@; do
+            test -f "/usr/lib/systemd/system/hylafaxplus-server.$service.service"
+          done
+          ! ldd /usr/sbin/faxq | grep -q 'not found'
+          ! ldd /usr/sbin/hfaxd | grep -q 'not found'
+          test ! -f /etc/init.d/hylafax
+          grep -Fx 'ExecStart=/usr/sbin/hfaxd -d -i 4559' /usr/lib/systemd/system/hylafaxplus-server.hfaxd.service
+          grep -Fx 'ExecStart=/usr/sbin/faxgetty /dev/%I' /usr/lib/systemd/system/hylafaxplus-server.faxgetty@.service
+          # Container has no systemd PID 1; validate units without starting daemons.
+          systemd-analyze verify /usr/lib/systemd/system/hylafaxplus-server.{faxq,hfaxd,faxgetty@}.service
+          cp build-hylafaxplus-7.0.12/*.dsc build-hylafaxplus-7.0.12/*.orig.tar.gz build-hylafaxplus-7.0.12/*.debian.tar.* dist/
+          (cd dist && sha256sum ./*.deb ./*.dsc ./*.tar.* > SHA256SUMS)
+      - name: Verify Forky package version and preserve local configuration on reinstall
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(dpkg --print-architecture)" = amd64
+          for pkg in common client server; do
+            test "$(dpkg-query -W -f='${Version}' "hylafaxplus-$pkg")" = '7.0.12-2+forky1'
+          done
+          dpkg --compare-versions '7.0.12-2+forky1' gt '7.0.12-2~trixie1'
+          apt-cache policy asterisk iaxmodem
+          for f in /usr/lib/fax/{hfaxd.conf,pagesizes,typerules,hyla.conf,sendfax.conf,faxmail.conf,sendpage.conf} /var/spool/hylafax/etc/{config,dialrules,dialrules.europe,cover.templ,config.ttyTEMPLATE,hosts.hfaxd,xferfaxlog}; do
+            printf '\n# Local configuration marker\n' >> "$f"
+          done
+          sha256sum /usr/lib/fax/{hfaxd.conf,pagesizes,typerules,hyla.conf,sendfax.conf,faxmail.conf,sendpage.conf} /var/spool/hylafax/etc/{config,dialrules,dialrules.europe,cover.templ,config.ttyTEMPLATE,hosts.hfaxd,xferfaxlog} > /tmp/old-config.sha256
+          apt-get install -y --reinstall ./dist/hylafaxplus-{common,client,server}_*.deb
+          sha256sum -c /tmp/old-config.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hylafaxplus-forky-amd64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
