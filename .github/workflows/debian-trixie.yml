@@ -86,7 +86,7 @@ jobs:
           # Disposable CI container only: remove previously generated files.
           rm -rf /usr/lib/fax /var/spool/hylafax /var/lib/hylafaxplus
           mkdir previous
-          git show 4dc5b0c75313fae3cf421c737eb5a5ee58ac7cf6:build-hylafaxplus-trixie-client-server.sh > previous/build.sh
+          git -c safe.directory="$PWD" show 4dc5b0c75313fae3cf421c737eb5a5ee58ac7cf6:build-hylafaxplus-trixie-client-server.sh > previous/build.sh
           (cd previous && sh build.sh ../hylafax-7.0.12.tar.gz)
           old=previous/build-hylafaxplus-7.0.12
           apt-get install -y "./$old"/hylafaxplus-{common,client,server}_*.deb
