@@ -2,7 +2,7 @@
 
 Unofficial Debian packaging for **HylaFAX+** from [SourceForge](https://hylafax.sourceforge.io/), not the separate HylaFAX.org project shipped by Debian.
 
-- Upstream: 7.0.12
+- Upstream: 7.0.12 (packaging revision `7.0.12-2~trixie1`)
 - Target: Debian 13 (Trixie), amd64
 - Packages: `hylafaxplus-common` (shared libraries and data), `hylafaxplus-client`, `hylafaxplus-server`
 - Native systemd units; no SysV init links. Daemons start as root; faxq manages its own privilege drop to uucp.
@@ -33,7 +33,21 @@ apt install ./hylafaxplus-server_*_amd64.deb
 
 The optional `netpbm-floyd` dithering mode introduced in 7.0.12 requires `netpbm` (suggested by the server package).
 
-For a new server, review the upstream configuration and initialize the spool with `faxsetup` before starting services. Do not select automatic SysV service startup. Configure access control in `/var/spool/hylafax/etc/hosts.hfaxd` before exposing TCP port 4559. The example modem configuration requires local adaptation.
+### Configuration defaults
+
+Packages ship immutable defaults under `/usr/share/hylafaxplus-common-defaults/`, `/usr/share/hylafaxplus-client-defaults/` and `/usr/share/hylafaxplus/defaults-server/`. During installation, the maintainer scripts create the following live files **only if absent**:
+
+| Package | Live configuration |
+| --- | --- |
+| common | `/usr/lib/fax/hyla.conf`, `pagesizes`, `typerules` |
+| client | `/usr/lib/fax/sendfax.conf`, `faxmail.conf`, `sendpage.conf` |
+| server | `/usr/lib/fax/hfaxd.conf`, `/var/spool/hylafax/etc/config`, `config.ttyTEMPLATE`, `dialrules*`, `cover.templ`, `hosts.hfaxd` |
+
+The client files contain commented examples so that built-in defaults and environment variables still work. The queue-manager file contains the upstream `faxsetup` defaults (NANP); **edit the dialing plan before starting the server**. For Austria use CountryCode 43, your local AreaCode without a leading zero, LongDistancePrefix 0 and InternationalPrefix 00.
+
+This packaging revision migrates the previously package-owned mutable files during upgrades. Existing live settings are kept, not replaced by revised defaults. These files are deliberately not dpkg conffiles: the live files survive removal/purge and can be removed manually after backup. Any migration copies that could not be restored are kept under `/var/lib/hylafaxplus/config-migration/`. To reset a file, back it up and explicitly copy the relevant pristine template.
+
+For a new server, edit the scheduler configuration and initialize the spool with `faxsetup -server` before starting services. Because the scheduler file already exists, faxsetup will not prompt for its dialing parameters. `setup.cache` and `setup.modem` are generated on the target host, not packaged. Decline automatic service restart during setup until you have configured access control in `/var/spool/hylafax/etc/hosts.hfaxd` and reviewed the modem configuration. The example modem configuration requires local adaptation.
 
 ```sh
 cd /var/spool/hylafax

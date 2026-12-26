@@ -16,7 +16,7 @@ printf '%s  %s\n' 3c6584276dd70217da5744b3617084b55a367421a38598a415adaa590232d9
 ( . /etc/os-release; [ "$ID" = debian ] && [ "$VERSION_CODENAME" = trixie ] ) || { echo "Debian Trixie required." >&2; exit 2; }
 
 PKG=hylafaxplus
-DEBVER="$VERSION-1~trixie1"
+DEBVER="$VERSION-2~trixie1"
 SRC="hylafax-$VERSION"
 WORKDIR="$PWD/build-$PKG-$VERSION"
 # Never delete an existing build or source directory silently.
@@ -40,7 +40,7 @@ printf '%s\n' '3.0 (quilt)' > debian/source/format
 cat > debian/changelog <<EOF
 $PKG ($DEBVER) trixie; urgency=medium
 
-  * Build HylaFAX+ $VERSION with native systemd units for Debian Trixie.
+  * Ship server and client configuration defaults; preserve local configurations.
 
  -- NeoTel packaging <packaging@neotel.invalid>  $(date -R)
 EOF
@@ -106,6 +106,13 @@ override_dh_auto_build:
 
 override_dh_auto_install:
 	$(MAKE) INSTALLROOT=$(CURDIR)/debian/tmp install
+	# Mutable config is seeded by postinst, not overwritten by dpkg on upgrades.
+	install -d debian/tmp/usr/share/hylafaxplus/defaults-server debian/tmp/usr/share/hylafaxplus/defaults-common
+	mv debian/tmp/usr/lib/fax/hfaxd.conf debian/tmp/usr/share/hylafaxplus/defaults-server/
+	mv debian/tmp/usr/lib/fax/pagesizes debian/tmp/usr/lib/fax/typerules debian/tmp/usr/share/hylafaxplus/defaults-common/
+	mv debian/tmp/var/spool/hylafax/etc/dialrules* debian/tmp/var/spool/hylafax/etc/cover.templ debian/tmp/usr/share/hylafaxplus/defaults-server/
+	install -m 0644 debian/config.ttyTEMPLATE debian/defaults/server/config debian/tmp/usr/share/hylafaxplus/defaults-server/
+	mv debian/tmp/usr/share/hylafaxplus/defaults-common debian/tmp/usr/share/hylafaxplus-common-defaults
 	# Keep existing server credentials and accounting data on upgrades.
 	install -d debian/tmp/usr/share/hylafaxplus
 	mv debian/tmp/var/spool/hylafax/etc/hosts.hfaxd debian/tmp/usr/share/hylafaxplus/hosts.hfaxd.default
@@ -141,11 +148,14 @@ usr/lib/fax/*
 usr/lib/libfax*.so*
 usr/sbin/textfmt
 usr/share/man/man5/*
+usr/share/hylafaxplus-common-defaults/*
+debian/defaults/common/hyla.conf usr/share/hylafaxplus-common-defaults/
 EOF
 
 cat > debian/hylafaxplus-client.install <<'EOF'
 usr/bin/*
 usr/share/man/man1/*
+debian/defaults/client/* usr/share/hylafaxplus-client-defaults/
 EOF
 
 cat > debian/hylafaxplus-server.install <<'EOF'
@@ -190,7 +200,6 @@ usr/sbin/xferfaxstats
 usr/share/man/man8/*
 var/spool/hylafax/*
 usr/share/hylafaxplus/*
-debian/config.ttyTEMPLATE var/spool/hylafax/etc/
 debian/hylafaxplus-server.tmpfiles.conf usr/lib/tmpfiles.d/
 debian/hylafaxplus-server.faxq.service usr/lib/systemd/system/
 debian/hylafaxplus-server.hfaxd.service usr/lib/systemd/system/
@@ -305,18 +314,162 @@ CallIDPattern:          "ANID="
 CallIDPattern:          "NDID="
 EOF
 
+# Commented client settings retain upstream runtime defaults.
+mkdir -p debian/defaults/common debian/defaults/client debian/defaults/server
+cat > debian/defaults/common/hyla.conf <<'EOF'
+# HylaFAX+ system-wide client configuration.
+# See hylafax-client(1). Uncomment only to override the built-in defaults.
+# Host: localhost
+# Port: 4559
+# Protocol: tcp
+# Timeout: 3600
+# FontMap and FontPath can be populated by faxsetup.
+EOF
+cat > debian/defaults/client/sendfax.conf <<'EOF'
+# HylaFAX+ sendfax configuration. See sendfax(1).
+# These are examples or built-in defaults; uncomment to override.
+# PageSize: default
+# MaxTries: 3
+# MaxDials: 12
+# Notify: none
+# TagLine: "Example sender"
+EOF
+cat > debian/defaults/client/faxmail.conf <<'EOF'
+# HylaFAX+ faxmail configuration. See faxmail(1).
+# AutoCoverPage: yes
+# FormatEnvHeaders: yes
+# TrimText: no
+# UseAlternativePart: 1
+EOF
+cat > debian/defaults/client/sendpage.conf <<'EOF'
+# HylaFAX+ sendpage configuration. See sendpage(1).
+# Host: localhost
+# Port: 444
+EOF
+cat > debian/defaults/server/config <<'EOF'
+# HylaFAX+ faxq configuration (hylafax-config(5)).
+# Based on faxsetup defaults. REVIEW the dialing plan before starting faxq.
+# The upstream defaults below use NANP (country code 1).
+# For Austria, use CountryCode 43, local AreaCode without leading zero,
+# LongDistancePrefix 0 and InternationalPrefix 00.
+LogFacility:            daemon
+CountryCode:            1
+AreaCode:               000
+LongDistancePrefix:     1
+InternationalPrefix:    011
+DialStringRules:        etc/dialrules
+ServerTracing:          1
+# SessionTracing:       0xFFF
+EOF
+
+# The old packages owned these mutable files directly. Save them before
+# dpkg removes obsolete paths during unpack. Keep backups root-only.
+# Separate preinst scripts avoid shared-file ownership between packages.
+cat > debian/hylafaxplus-common.preinst <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 7.0.12-2~trixie1; then
+  backup=/var/lib/hylafaxplus/config-migration/common
+  install -d -m 0700 "$backup"
+  for name in hfaxd.conf pagesizes typerules; do
+    src=/usr/lib/fax/$name
+    if { [ -e "$src" ] || [ -L "$src" ]; } &&
+       [ ! -e "$backup/$name" ] && [ ! -L "$backup/$name" ]; then
+      cp -a -- "$src" "$backup/$name"
+    fi
+  done
+fi
+#DEBHELPER#
+exit 0
+EOF
+
+cat > debian/hylafaxplus-server.preinst <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = upgrade ] && dpkg --compare-versions "$2" lt 7.0.12-2~trixie1; then
+  backup=/var/lib/hylafaxplus/config-migration/server
+  install -d -m 0700 "$backup"
+  for name in dialrules dialrules-pabx.be dialrules.europe dialrules.ext dialrules.sf-ba dialrules.uk dialrules.world cover.templ config.ttyTEMPLATE; do
+    src=/var/spool/hylafax/etc/$name
+    if { [ -e "$src" ] || [ -L "$src" ]; } &&
+       [ ! -e "$backup/$name" ] && [ ! -L "$backup/$name" ]; then
+      cp -a -- "$src" "$backup/$name"
+    fi
+  done
+fi
+#DEBHELPER#
+exit 0
+EOF
+
+cat > debian/hylafaxplus-common.postinst <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  backup=/var/lib/hylafaxplus/config-migration/common
+  for name in hfaxd.conf pagesizes typerules; do
+    dest=/usr/lib/fax/$name
+    if { [ -e "$backup/$name" ] || [ -L "$backup/$name" ]; } &&
+       [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+      mv -T -- "$backup/$name" "$dest"
+    fi
+  done
+  for name in hyla.conf pagesizes typerules; do
+    dest=/usr/lib/fax/$name
+    if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+      install -m 0644 "/usr/share/hylafaxplus-common-defaults/$name" "$dest"
+    fi
+  done
+fi
+#DEBHELPER#
+exit 0
+EOF
+
+cat > debian/hylafaxplus-client.postinst <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  for name in sendfax.conf faxmail.conf sendpage.conf; do
+    dest=/usr/lib/fax/$name
+    if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+      install -m 0644 "/usr/share/hylafaxplus-client-defaults/$name" "$dest"
+    fi
+  done
+fi
+#DEBHELPER#
+exit 0
+EOF
+chmod +x debian/hylafaxplus-common.preinst debian/hylafaxplus-server.preinst \
+  debian/hylafaxplus-common.postinst debian/hylafaxplus-client.postinst
+
 cat > debian/hylafaxplus-server.postinst <<'EOF'
 #!/bin/sh
 set -e
 case "$1" in
   configure)
     systemd-tmpfiles --create /usr/lib/tmpfiles.d/hylafaxplus-server.tmpfiles.conf
-    if [ ! -e /var/spool/hylafax/etc/hosts.hfaxd ]; then
+    defaults=/usr/share/hylafaxplus/defaults-server
+    backup=/var/lib/hylafaxplus/config-migration/server
+    # Restore old live files first; shared package migrates hfaxd.conf.
+    for src in "$defaults"/dialrules* "$defaults"/cover.templ "$defaults"/config.ttyTEMPLATE "$defaults"/config; do
+      name=${src##*/}
+      dest=/var/spool/hylafax/etc/$name
+      if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+        if [ -e "$backup/$name" ] || [ -L "$backup/$name" ]; then
+          mv -T -- "$backup/$name" "$dest"
+        else
+          install -o uucp -g uucp -m 0644 "$src" "$dest"
+        fi
+      fi
+    done
+    if [ ! -e /usr/lib/fax/hfaxd.conf ] && [ ! -L /usr/lib/fax/hfaxd.conf ]; then
+      install -m 0644 "$defaults/hfaxd.conf" /usr/lib/fax/hfaxd.conf
+    fi
+    if [ ! -e /var/spool/hylafax/etc/hosts.hfaxd ] && [ ! -L /var/spool/hylafax/etc/hosts.hfaxd ]; then
       # Default to local clients only.
       install -o uucp -g uucp -m 0600 /dev/null /var/spool/hylafax/etc/hosts.hfaxd
       printf '%s\n' '^.*@localhost$' '^.*@127\.0\.0\.1$' >> /var/spool/hylafax/etc/hosts.hfaxd
     fi
-    if [ ! -e /var/spool/hylafax/etc/xferfaxlog ]; then
+    if [ ! -e /var/spool/hylafax/etc/xferfaxlog ] && [ ! -L /var/spool/hylafax/etc/xferfaxlog ]; then
       install -o uucp -g uucp -m 0600 /dev/null /var/spool/hylafax/etc/xferfaxlog
     fi
     ;;

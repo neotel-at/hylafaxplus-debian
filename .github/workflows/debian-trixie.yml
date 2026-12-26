@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Download official source
         run: |
           archive=hylafax-7.0.12.tar.gz
@@ -48,11 +49,22 @@ jobs:
           for deb in dist/*.deb; do dpkg-deb -I "$deb"; dpkg-deb -c "$deb"; done
           # Install client independently first, then server; no real modem needed.
           apt-get install -y ./dist/hylafaxplus-common_*.deb ./dist/hylafaxplus-client_*.deb
+          for conf in hyla.conf pagesizes typerules sendfax.conf faxmail.conf sendpage.conf; do
+            test -s "/usr/lib/fax/$conf"
+          done
+          test ! -e /usr/lib/fax/hfaxd.conf
           test -x /usr/bin/sendfax
           ! ldd /usr/bin/sendfax | grep -q 'not found'
           apt-get install -y ./dist/hylafaxplus-server_*.deb
           test "$(stat -c '%U:%G' /var/spool/hylafax)" = uucp:uucp
-          test -f /var/spool/hylafax/etc/config.ttyTEMPLATE
+          for conf in config config.ttyTEMPLATE hosts.hfaxd dialrules dialrules.europe cover.templ; do
+            test -s "/var/spool/hylafax/etc/$conf"
+          done
+          test -s /usr/lib/fax/hfaxd.conf
+          test "$(stat -c "%U:%G %a" /var/spool/hylafax/etc/config)" = "uucp:uucp 644"
+          test "$(stat -c "%U:%G %a" /var/spool/hylafax/etc/hosts.hfaxd)" = "uucp:uucp 600"
+          test ! -e /var/spool/hylafax/etc/setup.cache
+          test ! -e /var/spool/hylafax/etc/setup.modem
           for service in faxq hfaxd faxgetty@; do
             test -f "/usr/lib/systemd/system/hylafaxplus-server.$service.service"
           done
@@ -65,6 +77,31 @@ jobs:
           systemd-analyze verify /usr/lib/systemd/system/hylafaxplus-server.{faxq,hfaxd,faxgetty@}.service
           cp build-hylafaxplus-7.0.12/*.dsc build-hylafaxplus-7.0.12/*.orig.tar.gz build-hylafaxplus-7.0.12/*.debian.tar.* dist/
           (cd dist && sha256sum ./*.deb ./*.dsc ./*.tar.* > SHA256SUMS)
+      - name: Test preservation on upgrade from 7.0.12-1
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Fresh install above was verified; now test the actual previous packaging.
+          apt-get purge -y hylafaxplus-server hylafaxplus-client hylafaxplus-common
+          # Disposable CI container only: remove previously generated files.
+          rm -rf /usr/lib/fax /var/spool/hylafax /var/lib/hylafaxplus
+          mkdir previous
+          git show 4dc5b0c75313fae3cf421c737eb5a5ee58ac7cf6:build-hylafaxplus-trixie-client-server.sh > previous/build.sh
+          (cd previous && sh build.sh ../hylafax-7.0.12.tar.gz)
+          old=previous/build-hylafaxplus-7.0.12
+          apt-get install -y "./$old"/hylafaxplus-{common,client,server}_*.deb
+          # Simulate administrator edits and existing manually created config.
+          for f in /usr/lib/fax/{hfaxd.conf,pagesizes,typerules} /var/spool/hylafax/etc/{dialrules,dialrules.europe,cover.templ,config.ttyTEMPLATE,hosts.hfaxd,xferfaxlog}; do
+            printf '\n# Local configuration marker\n' >> "$f"
+          done
+          for f in /usr/lib/fax/{hyla.conf,sendfax.conf,faxmail.conf,sendpage.conf} /var/spool/hylafax/etc/config; do
+            printf '# Local configuration marker\n' > "$f"
+          done
+          sha256sum /usr/lib/fax/{hfaxd.conf,pagesizes,typerules,hyla.conf,sendfax.conf,faxmail.conf,sendpage.conf} /var/spool/hylafax/etc/{config,dialrules,dialrules.europe,cover.templ,config.ttyTEMPLATE,hosts.hfaxd,xferfaxlog} > /tmp/old-config.sha256
+          apt-get install -y ./dist/hylafaxplus-{common,client,server}_*.deb
+          sha256sum -c /tmp/old-config.sha256
+          apt-get install -y --reinstall ./dist/hylafaxplus-{common,client,server}_*.deb
+          sha256sum -c /tmp/old-config.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: hylafaxplus-trixie-amd64
