@@ -13,9 +13,7 @@ VERSION=$(printf '%s\n' "$BASE" | sed -n 's/^hylafax-\([0-9][0-9.]*\)\.tar\.gz$/
 printf '%s  %s\n' 58c25f4c012590b4b60faf5fc60bddc1 "$TARBALL" | md5sum -c -
 printf '%s  %s\n' 3c6584276dd70217da5744b3617084b55a367421a38598a415adaa590232d9f6 "$TARBALL" | sha256sum -c -
 [ "$(id -u)" -eq 0 ] || { echo "Run on a disposable Debian build host as root." >&2; exit 2; }
-. /etc/os-release
-[ "$ID" = debian ] || { echo "Debian required." >&2; exit 2; }
-SUITE=${VERSION_CODENAME:-}
+SUITE=$( . /etc/os-release; [ "$ID" = debian ] && printf '%s' "${VERSION_CODENAME:-}" ) || { echo "Debian required." >&2; exit 2; }
 PKG=hylafaxplus
 case "$SUITE" in
   trixie) DEBVER="$VERSION-2~trixie1" ;;
@@ -32,7 +30,7 @@ apt-get update
 apt-get install -y --no-install-recommends \
   build-essential devscripts debhelper fakeroot pkg-config systemd \
   libtiff-dev libtiff-tools libjpeg-dev zlib1g-dev libssl-dev libpam0g-dev \
-  libcap-dev libjbig-dev liblcms2-dev libldap-dev ghostscript \
+  libcap-dev libcrypt-dev libjbig-dev liblcms2-dev libldap-dev ghostscript \
   fonts-liberation gawk file bsd-mailx
 
 mkdir "$WORKDIR"
@@ -56,7 +54,7 @@ Section: comm
 Priority: optional
 Maintainer: NeoTel packaging <packaging@neotel.invalid>
 Build-Depends: debhelper-compat (= 13), pkg-config, libtiff-dev, libtiff-tools,
- libjpeg-dev, zlib1g-dev, libssl-dev, libpam0g-dev, libcap-dev, libjbig-dev,
+ libjpeg-dev, zlib1g-dev, libssl-dev, libpam0g-dev, libcap-dev, libcrypt-dev, libjbig-dev,
  liblcms2-dev, libldap-dev, ghostscript, fonts-liberation, gawk, file, bsd-mailx
 Standards-Version: 4.7.0
 Rules-Requires-Root: binary-targets
@@ -89,6 +87,8 @@ EOF
 cat > debian/rules <<'EOF'
 #!/usr/bin/make -f
 export LC_ALL = C.UTF-8
+# Legacy upstream C feature probes require pre-C23 function declarations.
+export GCOPTS = $(shell dpkg-buildflags --get CFLAGS) -std=gnu17
 %:
 	dh $@
 
