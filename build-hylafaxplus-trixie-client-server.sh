@@ -2,16 +2,16 @@
 set -eu
 
 # Build HylaFAX+ for Debian Trixie, without installing packages or starting services.
-# Usage: sudo sh ./build-hylafaxplus-trixie-client-server.sh hylafax-7.0.11.tar.gz
+# Usage: sudo sh ./build-hylafaxplus-trixie-client-server.sh hylafax-7.0.12.tar.gz
 TARBALL="${1:-}"
-[ -f "$TARBALL" ] || { echo "Usage: $0 hylafax-7.0.11.tar.gz" >&2; exit 2; }
+[ -f "$TARBALL" ] || { echo "Usage: $0 hylafax-7.0.12.tar.gz" >&2; exit 2; }
 TARBALL=$(realpath "$TARBALL")
 BASE=$(basename "$TARBALL")
 VERSION=$(printf '%s\n' "$BASE" | sed -n 's/^hylafax-\([0-9][0-9.]*\)\.tar\.gz$/\1/p')
-[ "$VERSION" = 7.0.11 ] || { echo "Unsupported upstream version; review packaging and checksums first." >&2; exit 2; }
-[ "$(wc -c < "$TARBALL")" -eq 1440406 ]
-printf '%s  %s\n' 5c69915169456cd37d371470b3d6171f "$TARBALL" | md5sum -c -
-printf '%s  %s\n' d696df653b1c59664fddd2c703edc77ed42766a16b2ce19c958933d76fd62287 "$TARBALL" | sha256sum -c -
+[ "$VERSION" = 7.0.12 ] || { echo "Unsupported upstream version; review packaging and checksums first." >&2; exit 2; }
+[ "$(wc -c < "$TARBALL")" -eq 1448202 ]
+printf '%s  %s\n' 58c25f4c012590b4b60faf5fc60bddc1 "$TARBALL" | md5sum -c -
+printf '%s  %s\n' 3c6584276dd70217da5744b3617084b55a367421a38598a415adaa590232d9f6 "$TARBALL" | sha256sum -c -
 [ "$(id -u)" -eq 0 ] || { echo "Run on a disposable Trixie build host as root." >&2; exit 2; }
 ( . /etc/os-release; [ "$ID" = debian ] && [ "$VERSION_CODENAME" = trixie ] ) || { echo "Debian Trixie required." >&2; exit 2; }
 
@@ -76,6 +76,7 @@ Architecture: any
 Depends: ${misc:Depends}, ${shlibs:Depends}, hylafaxplus-common (= ${binary:Version}),
  hylafaxplus-client (= ${binary:Version}), systemd, base-passwd, ghostscript, libtiff-tools
 Conflicts: hylafax-server, hylafax
+Suggests: netpbm
 Description: HylaFAX+ server daemons and admin tools
  Fax queue, network service and modem support with native systemd units.
 EOF

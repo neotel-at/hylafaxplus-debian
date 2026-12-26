@@ -25,11 +25,11 @@ jobs:
           persist-credentials: false
       - name: Download official source
         run: |
-          archive=hylafax-7.0.11.tar.gz
+          archive=hylafax-7.0.12.tar.gz
           for mirror in master netix pilotfiber; do
             if curl -fL --connect-timeout 15 --max-time 120 --retry 2 \
               "https://$mirror.dl.sourceforge.net/project/hylafax/hylafax/$archive" -o "$archive" &&
-              printf '%s  %s\n' d696df653b1c59664fddd2c703edc77ed42766a16b2ce19c958933d76fd62287 "$archive" | sha256sum -c -; then
+              printf '%s  %s\n' 3c6584276dd70217da5744b3617084b55a367421a38598a415adaa590232d9f6 "$archive" | sha256sum -c -; then
               break
             fi
             rm -f "$archive"
@@ -37,13 +37,13 @@ jobs:
           test -s "$archive"
           tar tzf "$archive" > upstream-files.txt
       - name: Build packages
-        run: sh ./build-hylafaxplus-trixie-client-server.sh hylafax-7.0.11.tar.gz
+        run: sh ./build-hylafaxplus-trixie-client-server.sh hylafax-7.0.12.tar.gz
       - name: Inspect and install packages
         shell: bash
         run: |
           set -euxo pipefail
           mkdir dist
-          cp build-hylafaxplus-7.0.11/hylafaxplus-{common,client,server}_*.deb dist/
+          cp build-hylafaxplus-7.0.12/hylafaxplus-{common,client,server}_*.deb dist/
           test "$(find dist -maxdepth 1 -name '*.deb' | wc -l)" -eq 3
           for deb in dist/*.deb; do dpkg-deb -I "$deb"; dpkg-deb -c "$deb"; done
           # Install client independently first, then server; no real modem needed.
@@ -63,7 +63,7 @@ jobs:
           grep -Fx 'ExecStart=/usr/sbin/faxgetty /dev/%I' /usr/lib/systemd/system/hylafaxplus-server.faxgetty@.service
           # Container has no systemd PID 1; validate units without starting daemons.
           systemd-analyze verify /usr/lib/systemd/system/hylafaxplus-server.{faxq,hfaxd,faxgetty@}.service
-          cp build-hylafaxplus-7.0.11/*.dsc build-hylafaxplus-7.0.11/*.orig.tar.gz build-hylafaxplus-7.0.11/*.debian.tar.* dist/
+          cp build-hylafaxplus-7.0.12/*.dsc build-hylafaxplus-7.0.12/*.orig.tar.gz build-hylafaxplus-7.0.12/*.debian.tar.* dist/
           (cd dist && sha256sum ./*.deb ./*.dsc ./*.tar.* > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
