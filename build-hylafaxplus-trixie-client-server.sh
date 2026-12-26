@@ -13,8 +13,7 @@ VERSION=$(printf '%s\n' "$BASE" | sed -n 's/^hylafax-\([0-9][0-9.]*\)\.tar\.gz$/
 printf '%s  %s\n' 5c69915169456cd37d371470b3d6171f "$TARBALL" | md5sum -c -
 printf '%s  %s\n' d696df653b1c59664fddd2c703edc77ed42766a16b2ce19c958933d76fd62287 "$TARBALL" | sha256sum -c -
 [ "$(id -u)" -eq 0 ] || { echo "Run on a disposable Trixie build host as root." >&2; exit 2; }
-. /etc/os-release
-[ "$ID" = debian ] && [ "$VERSION_CODENAME" = trixie ] || { echo "Debian Trixie required." >&2; exit 2; }
+( . /etc/os-release; [ "$ID" = debian ] && [ "$VERSION_CODENAME" = trixie ] ) || { echo "Debian Trixie required." >&2; exit 2; }
 
 PKG=hylafaxplus
 DEBVER="$VERSION-1~trixie1"
@@ -96,6 +95,7 @@ override_dh_auto_configure:
 	  --with-DIR_LIBDATA=/usr/lib/fax \
 	  --with-DIR_MAN=/usr/share/man \
 	  --with-DIR_SPOOL=/var/spool/hylafax \
+	  --with-PATH_DPSRIP=/var/spool/hylafax/bin/ps2fax \
 	  --with-FAXUID=uucp \
 	  --with-FAXGID=uucp \
 	  --with-TIFFBIN=/usr/bin
@@ -110,6 +110,8 @@ override_dh_auto_install:
 	mv debian/tmp/var/spool/hylafax/etc/hosts.hfaxd debian/tmp/usr/share/hylafaxplus/hosts.hfaxd.default
 	rm -f debian/tmp/var/spool/hylafax/etc/xferfaxlog
 	test ! -d debian/tmp/usr/local
+	# Upstream faxsetup uses different systemd unit names.
+	sed -i -e s/hylafax-faxq/hylafaxplus-server.faxq/g -e s/hylafax-hfaxd/hylafaxplus-server.hfaxd/g debian/tmp/usr/sbin/faxsetup
 
 override_dh_installsystemd:
 	# Leave services disabled and stopped until the administrator configures the server.
@@ -309,65 +311,9 @@ case "$1" in
   configure)
     systemd-tmpfiles --create /usr/lib/tmpfiles.d/hylafaxplus-server.tmpfiles.conf
     if [ ! -e /var/spool/hylafax/etc/hosts.hfaxd ]; then
-      # Default to local clients only. Review upstream syntax before exposing the server.
+      # Default to local clients only.
       install -o uucp -g uucp -m 0600 /dev/null /var/spool/hylafax/etc/hosts.hfaxd
-      printf '%s\n' '^localhost
-    fi
-    if [ ! -e /var/spool/hylafax/etc/xferfaxlog ]; then
-      install -o uucp -g uucp -m 0600 /dev/null /var/spool/hylafax/etc/xferfaxlog
-    fi
-    ;;
-esac
-#DEBHELPER#
-exit 0
-EOF
-chmod +x debian/hylafaxplus-server.postinst
-
-# Original upstream archive is already present under dpkg-source's required name.
-debuild -us -uc
-cd ..
-ARCH=$(dpkg --print-architecture)
-COMMON_DEB="${PKG}-common_${DEBVER}_${ARCH}.deb"
-CLIENT_DEB="${PKG}-client_${DEBVER}_${ARCH}.deb"
-SERVER_DEB="${PKG}-server_${DEBVER}_${ARCH}.deb"
-for deb in "$COMMON_DEB" "$CLIENT_DEB" "$SERVER_DEB"; do
-  test -s "$deb"
-done
-printf '\nBuild complete: %s\n' "$WORKDIR"
-printf 'apt install ./%s ./%s ./%s\n' "$COMMON_DEB" "$CLIENT_DEB" "$SERVER_DEB"
-printf '%s\n' 'After faxsetup and access control configuration:' \
-  'systemctl enable --now hylafaxplus-server.faxq.service' \
-  'systemctl enable --now hylafaxplus-server.hfaxd.service' \
-  'systemctl enable --now hylafaxplus-server.faxgetty@ttyIAX00.service'
- '^127\\.0\\.0\\.1
-    fi
-    if [ ! -e /var/spool/hylafax/etc/xferfaxlog ]; then
-      install -o uucp -g uucp -m 0600 /dev/null /var/spool/hylafax/etc/xferfaxlog
-    fi
-    ;;
-esac
-#DEBHELPER#
-exit 0
-EOF
-chmod +x debian/hylafaxplus-server.postinst
-
-# Original upstream archive is already present under dpkg-source's required name.
-debuild -us -uc
-cd ..
-ARCH=$(dpkg --print-architecture)
-COMMON_DEB="${PKG}-common_${DEBVER}_${ARCH}.deb"
-CLIENT_DEB="${PKG}-client_${DEBVER}_${ARCH}.deb"
-SERVER_DEB="${PKG}-server_${DEBVER}_${ARCH}.deb"
-for deb in "$COMMON_DEB" "$CLIENT_DEB" "$SERVER_DEB"; do
-  test -s "$deb"
-done
-printf '\nBuild complete: %s\n' "$WORKDIR"
-printf 'apt install ./%s ./%s ./%s\n' "$COMMON_DEB" "$CLIENT_DEB" "$SERVER_DEB"
-printf '%s\n' 'After faxsetup and access control configuration:' \
-  'systemctl enable --now hylafaxplus-server.faxq.service' \
-  'systemctl enable --now hylafaxplus-server.hfaxd.service' \
-  'systemctl enable --now hylafaxplus-server.faxgetty@ttyIAX00.service'
- >> /var/spool/hylafax/etc/hosts.hfaxd
+      printf '%s\n' '^.*@localhost$' '^.*@127\.0\.0\.1$' >> /var/spool/hylafax/etc/hosts.hfaxd
     fi
     if [ ! -e /var/spool/hylafax/etc/xferfaxlog ]; then
       install -o uucp -g uucp -m 0600 /dev/null /var/spool/hylafax/etc/xferfaxlog
