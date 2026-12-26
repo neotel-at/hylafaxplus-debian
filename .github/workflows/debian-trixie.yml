@@ -1,0 +1,73 @@
+name: Debian Trixie amd64
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    timeout-minutes: 30
+    steps:
+      - name: Install base tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download official source
+        run: |
+          archive=hylafax-7.0.11.tar.gz
+          for mirror in master netix pilotfiber; do
+            if curl -fL --connect-timeout 15 --max-time 120 --retry 2 \
+              "https://$mirror.dl.sourceforge.net/project/hylafax/hylafax/$archive" -o "$archive" &&
+              printf '%s  %s\n' d696df653b1c59664fddd2c703edc77ed42766a16b2ce19c958933d76fd62287 "$archive" | sha256sum -c -; then
+              break
+            fi
+            rm -f "$archive"
+          done
+          test -s "$archive"
+          tar tzf "$archive" > upstream-files.txt
+      - name: Build packages
+        run: sh ./build-hylafaxplus-trixie-client-server.sh hylafax-7.0.11.tar.gz
+      - name: Inspect and install packages
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir dist
+          cp build-hylafaxplus-7.0.11/hylafaxplus-{common,client,server}_*.deb dist/
+          test "$(find dist -maxdepth 1 -name '*.deb' | wc -l)" -eq 3
+          for deb in dist/*.deb; do dpkg-deb -I "$deb"; dpkg-deb -c "$deb"; done
+          # Install client independently first, then server; no real modem needed.
+          apt-get install -y ./dist/hylafaxplus-common_*.deb ./dist/hylafaxplus-client_*.deb
+          test -x /usr/bin/sendfax
+          ! ldd /usr/bin/sendfax | grep -q 'not found'
+          apt-get install -y ./dist/hylafaxplus-server_*.deb
+          test "$(stat -c '%U:%G' /var/spool/hylafax)" = uucp:uucp
+          test -f /var/spool/hylafax/etc/config.ttyTEMPLATE
+          for service in faxq hfaxd faxgetty@; do
+            test -f "/usr/lib/systemd/system/hylafaxplus-server.$service.service"
+          done
+          ! ldd /usr/sbin/faxq | grep -q 'not found'
+          ! ldd /usr/sbin/hfaxd | grep -q 'not found'
+          test ! -f /etc/init.d/hylafax
+          grep -Fx 'ExecStart=/usr/sbin/hfaxd -d -i 4559' /usr/lib/systemd/system/hylafaxplus-server.hfaxd.service
+          grep -Fx 'ExecStart=/usr/sbin/faxgetty /dev/%I' /usr/lib/systemd/system/hylafaxplus-server.faxgetty@.service
+          # Container has no systemd PID 1; validate units without starting daemons.
+          systemd-analyze verify /usr/lib/systemd/system/hylafaxplus-server.{faxq,hfaxd,faxgetty@}.service
+          cp build-hylafaxplus-7.0.11/*.dsc build-hylafaxplus-7.0.11/*.orig.tar.gz build-hylafaxplus-7.0.11/*.debian.tar.* dist/
+          (cd dist && sha256sum ./*.deb ./*.dsc ./*.tar.* > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hylafaxplus-trixie-amd64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

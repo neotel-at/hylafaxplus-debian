@@ -1,0 +1,10 @@
+build-hylafaxplus-*/
+dist/
+*.deb
+*.dsc
+*.changes
+*.buildinfo
+*.tar.gz
+*.tar.xz
+*.log
+upstream-files.txt
