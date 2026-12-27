@@ -1,0 +1,70 @@
+name: Publish HylaFAX+ packaging revision 3
+
+on:
+  push:
+    branches: [release/publish-7.0.12-3]
+    paths: [.github/workflows/publish-7.0.12-3.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify the exact tested artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir published
+          for suite in trixie forky; do
+            case "$suite" in
+              trixie) run=52150406427; version='7.0.12-3~trixie1' ;;
+              forky) run=52150406390; version='7.0.12-3+forky1' ;;
+            esac
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+            test "$(gh run view "$run" --json headSha --jq .headSha)" = '771bd8a1f41a99e1d8b8a5292ac973295de1585b'
+            gh run download "$run" --name "hylafaxplus-$suite-amd64" --dir "$suite"
+            (cd "$suite" && sha256sum --strict -c SHA256SUMS)
+            test "$(find "$suite" -maxdepth 1 -name '*.deb' | wc -l)" -eq 3
+            for pkg in common client server; do
+              file="$suite/hylafaxplus-${pkg}_${version}_amd64.deb"
+              test "$(dpkg-deb -f "$file" Package)" = "hylafaxplus-$pkg"
+              test "$(dpkg-deb -f "$file" Version)" = "$version"
+              test "$(dpkg-deb -f "$file" Architecture)" = amd64
+              dpkg-deb -c "$file" | grep 'etc/hylafaxplus/'
+              name=${file##*/}
+              name=${name//\~/.}
+              name=${name//+/.}
+              cp "$file" "published/$name"
+            done
+            bundle="hylafaxplus-7.0.12-3-${suite}1-amd64.zip"
+            (cd "$suite" && zip -q "../published/$bundle" *.deb *.dsc *.tar.* SHA256SUMS)
+          done
+          (cd published && sha256sum *.deb *.zip > SHA256SUMS)
+          test "$(find published -maxdepth 1 -type f | wc -l)" -eq 9
+      - name: Publish verified packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'EOF'
+          HylaFAX+ 7.0.12, packaging revision 3, for Debian 13 (Trixie) and Debian 14 (Forky/testing), amd64.
+
+          - Added `/etc/hylafaxplus/` as an administrative entry point: links to the existing global configuration files and a `spool` link to `/var/spool/hylafax/etc/`.
+          - No changes to the upstream source, native configuration paths, ownership, systemd units or configuration migration.
+          - CI verified clean installation, independent client installation, symlink targets, unit validation, reinstallation and byte-identical configuration preservation on upgrade from revision 2.
+          - Trixie: `7.0.12-3~trixie1`; Forky: `7.0.12-3+forky1`. Do not mix packages from different distributions. Forky is a testing distribution; dependencies may evolve.
+          - Each ZIP includes all three DEBs, corresponding Debian source package and original SHA256SUMS. Individual assets use dots in place of `~` and `+`; package metadata and contents are unchanged.
+          - Packages are unsigned. No live modem or fax transmission test was performed.
+
+          Verified CI runs: [Trixie](https://github.com/neotel-at/hylafaxplus-debian/actions/runs/52150406427), [Forky](https://github.com/neotel-at/hylafaxplus-debian/actions/runs/52150406390).
+          EOF
+          gh release create v7.0.12-3 --target '771bd8a1f41a99e1d8b8a5292ac973295de1585b' \
+            --title 'HylaFAX+ 7.0.12-3 for Debian Trixie and Forky amd64' \
+            --notes-file release-notes.md --latest published/*
+          gh release view v7.0.12-3 --json url,isDraft,isPrerelease,assets
