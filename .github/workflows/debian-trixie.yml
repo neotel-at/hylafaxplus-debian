@@ -52,6 +52,12 @@ jobs:
           for conf in hyla.conf pagesizes typerules sendfax.conf faxmail.conf sendpage.conf; do
             test -s "/usr/lib/fax/$conf"
           done
+          for conf in hyla.conf pagesizes typerules sendfax.conf faxmail.conf sendpage.conf; do
+            test -L "/etc/hylafaxplus/$conf"
+            test "/etc/hylafaxplus/$conf" -ef "/usr/lib/fax/$conf"
+          done
+          test ! -L /etc/hylafaxplus/hfaxd.conf
+          test ! -L /etc/hylafaxplus/spool
           test ! -e /usr/lib/fax/hfaxd.conf
           test -x /usr/bin/sendfax
           ! ldd /usr/bin/sendfax | grep -q 'not found'
@@ -61,6 +67,11 @@ jobs:
             test -s "/var/spool/hylafax/etc/$conf"
           done
           test -s /usr/lib/fax/hfaxd.conf
+          test -L /etc/hylafaxplus/hfaxd.conf
+          test /etc/hylafaxplus/hfaxd.conf -ef /usr/lib/fax/hfaxd.conf
+          test -L /etc/hylafaxplus/spool
+          test /etc/hylafaxplus/spool -ef /var/spool/hylafax/etc
+          test /etc/hylafaxplus/spool/config.ttyTEMPLATE -ef /var/spool/hylafax/etc/config.ttyTEMPLATE
           test "$(stat -c "%U:%G %a" /var/spool/hylafax/etc/config)" = "uucp:uucp 644"
           test "$(stat -c "%U:%G %a" /var/spool/hylafax/etc/hosts.hfaxd)" = "uucp:uucp 600"
           test ! -e /var/spool/hylafax/etc/setup.cache
@@ -102,6 +113,45 @@ jobs:
           sha256sum -c /tmp/old-config.sha256
           apt-get install -y --reinstall ./dist/hylafaxplus-{common,client,server}_*.deb
           sha256sum -c /tmp/old-config.sha256
+      - name: Test upgrade from packaging revision 2
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Build the actual previous revision for this distribution.
+          mkdir previous-rev2
+          git -c safe.directory="$PWD" show 461c8ba2a38e0a6decd1b188f33fc6ccecb8856b:build-hylafaxplus-trixie-client-server.sh > previous-rev2/build.sh
+          (cd previous-rev2 && sh build.sh ../hylafax-7.0.12.tar.gz)
+          old=previous-rev2/build-hylafaxplus-7.0.12
+          apt-get install -y --allow-downgrades "./$old"/hylafaxplus-{common,client,server}_*.deb
+          test ! -L /etc/hylafaxplus/hyla.conf
+          test ! -L /etc/hylafaxplus/spool
+          sha256sum -c /tmp/old-config.sha256
+          # Existing and newly added modem configs must be visible via the directory link.
+          printf '# Existing modem configuration\n' > /var/spool/hylafax/etc/config.ttyCI00
+          sha256sum /var/spool/hylafax/etc/config.ttyCI00 >> /tmp/old-config.sha256
+          apt-get install -y ./dist/hylafaxplus-{common,client,server}_*.deb
+          sha256sum -c /tmp/old-config.sha256
+          for conf in hyla.conf pagesizes typerules sendfax.conf faxmail.conf sendpage.conf; do
+            test -L "/etc/hylafaxplus/$conf"
+            test "/etc/hylafaxplus/$conf" -ef "/usr/lib/fax/$conf"
+          done
+          test -L /etc/hylafaxplus/hfaxd.conf
+          test /etc/hylafaxplus/hfaxd.conf -ef /usr/lib/fax/hfaxd.conf
+          test -L /etc/hylafaxplus/spool
+          test /etc/hylafaxplus/spool -ef /var/spool/hylafax/etc
+          test /etc/hylafaxplus/spool/config.ttyTEMPLATE -ef /var/spool/hylafax/etc/config.ttyTEMPLATE
+          test /etc/hylafaxplus/spool/config.ttyCI00 -ef /var/spool/hylafax/etc/config.ttyCI00
+          apt-get install -y --reinstall ./dist/hylafaxplus-{common,client,server}_*.deb
+          sha256sum -c /tmp/old-config.sha256
+          for conf in hyla.conf pagesizes typerules sendfax.conf faxmail.conf sendpage.conf; do
+            test -L "/etc/hylafaxplus/$conf"
+            test "/etc/hylafaxplus/$conf" -ef "/usr/lib/fax/$conf"
+          done
+          test -L /etc/hylafaxplus/hfaxd.conf
+          test /etc/hylafaxplus/hfaxd.conf -ef /usr/lib/fax/hfaxd.conf
+          test -L /etc/hylafaxplus/spool
+          test /etc/hylafaxplus/spool -ef /var/spool/hylafax/etc
+          test /etc/hylafaxplus/spool/config.ttyTEMPLATE -ef /var/spool/hylafax/etc/config.ttyTEMPLATE
       - uses: actions/upload-artifact@v4
         with:
           name: hylafaxplus-trixie-amd64

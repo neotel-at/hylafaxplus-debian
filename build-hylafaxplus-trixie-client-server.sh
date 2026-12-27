@@ -16,8 +16,8 @@ printf '%s  %s\n' 3c6584276dd70217da5744b3617084b55a367421a38598a415adaa590232d9
 SUITE=$( . /etc/os-release; [ "$ID" = debian ] && printf '%s' "${VERSION_CODENAME:-}" ) || { echo "Debian required." >&2; exit 2; }
 PKG=hylafaxplus
 case "$SUITE" in
-  trixie) DEBVER="$VERSION-2~trixie1" ;;
-  forky)  DEBVER="$VERSION-2+forky1" ;;
+  trixie) DEBVER="$VERSION-3~trixie1" ;;
+  forky)  DEBVER="$VERSION-3+forky1" ;;
   *) echo "Debian Trixie or Forky required." >&2; exit 2 ;;
 esac
 SRC="hylafax-$VERSION"
@@ -43,7 +43,8 @@ printf '%s\n' '3.0 (quilt)' > debian/source/format
 cat > debian/changelog <<EOF
 $PKG ($DEBVER) $SUITE; urgency=medium
 
-  * Ship server and client configuration defaults; preserve local configurations.
+  * Add administrative configuration symlinks under /etc/hylafaxplus.
+  * Keep native configuration paths and preserve local configurations.
 
  -- NeoTel packaging <packaging@neotel.invalid>  $(date -R)
 EOF
@@ -209,6 +210,24 @@ debian/hylafaxplus-server.tmpfiles.conf usr/lib/tmpfiles.d/
 debian/hylafaxplus-server.faxq.service usr/lib/systemd/system/
 debian/hylafaxplus-server.hfaxd.service usr/lib/systemd/system/
 debian/hylafaxplus-server.faxgetty@.service usr/lib/systemd/system/
+EOF
+
+# Administrative entry point only; keep live files at their upstream paths.
+cat > debian/hylafaxplus-common.links <<'EOF'
+usr/lib/fax/hyla.conf etc/hylafaxplus/hyla.conf
+usr/lib/fax/pagesizes etc/hylafaxplus/pagesizes
+usr/lib/fax/typerules etc/hylafaxplus/typerules
+EOF
+
+cat > debian/hylafaxplus-client.links <<'EOF'
+usr/lib/fax/sendfax.conf etc/hylafaxplus/sendfax.conf
+usr/lib/fax/faxmail.conf etc/hylafaxplus/faxmail.conf
+usr/lib/fax/sendpage.conf etc/hylafaxplus/sendpage.conf
+EOF
+
+cat > debian/hylafaxplus-server.links <<'EOF'
+usr/lib/fax/hfaxd.conf etc/hylafaxplus/hfaxd.conf
+var/spool/hylafax/etc etc/hylafaxplus/spool
 EOF
 
 cat > debian/hylafaxplus-server.faxq.service <<'EOF'
